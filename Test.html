@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge">
+<title>ScreenMeter · 离线核对</title>
+<style>
+body{margin:0;background:#ecf2f5;color:#182f44;font:15px/1.65 'Microsoft YaHei',sans-serif}
+#box{width:478px;background:white;margin:22px 24px;padding:24px 28px;border:1px solid #dae3e9}
+h1{font-size:23px;margin:0 0 6px} p{margin:6px 0 12px}small{color:#50667b;font-size:13px}
+#value{font:42px/90px Arial,sans-serif;height:90px;text-align:center;background:#102b37;color:#76ffcc;margin:15px 0}
+button{background:#e2f3f0;border:1px solid #c2ded9;padding:6px 10px;font:14px 'Microsoft YaHei',sans-serif;color:#085d54;cursor:pointer;margin:0 6px 7px 0}
+table{width:100%;border-collapse:collapse;margin:12px 0}td,th{font-weight:normal;text-align:left;padding:7px;border-bottom:1px solid #dfe8ec}
+td{font-family:Arial;font-size:17px}th{color:#52697f;font-size:13px}
+</style></head>
+<body><div id="box">
+<h1>屏幕读数核对</h1>
+<p>小数位选 4 位，间隔选 100 毫秒，统计选 10 秒。只框下方数字，左右预留负号和位数变化的空间。</p>
+<div id="value">-0.1250</div>
+<button onclick="hold(0)">负数</button><button onclick="hold(1)">零</button><button onclick="hold(2)">正数</button>
+<button onclick="run()">每秒切换</button><button onclick="colors()">反色</button>
+<p>先逐个点击前三个按钮，在每次切换后清空统计。静止时均值应等于读数，峰峰值应为零。</p>
+<p>再点击“每秒切换”并清空统计。等待至少 10 秒，核对下表。三个数按负、零、正、零的顺序循环。</p>
+<table><tr><th>最小值</th><th>最大值</th><th>峰峰值</th></tr>
+<tr><td>−0.1250</td><td>0.3750</td><td>0.5000</td></tr></table>
+<small>屏幕刷新和读取时刻可能错开，窗口内均值会随相位变化。完整的 4 秒周期等时平均为 0.0625。若浏览器禁用脚本，仍可核对初始静态负数。此页离线运行。</small>
+</div>
+<script>
+var v=document.getElementById('value'),samples=['-0.1250','0.0000','0.3750','0.0000'],id=null,i=0,light=false;
+function hold(n){clearInterval(id);i=n;v.innerHTML=samples[i];}
+function run(){hold(0);id=setInterval(function(){i=(i+1)%4;v.innerHTML=samples[i];},1000);}
+function colors(){light=!light;v.style.color=light?'#111111':'#76ffcc';v.style.backgroundColor=light?'#f6f7f7':'#102b37';}
+</script></body></html>

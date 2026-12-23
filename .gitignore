@@ -1,0 +1,5 @@
+*.obj
+/src/ScreenMeter.exe
+/src/unit
+__pycache__/
+*.so
