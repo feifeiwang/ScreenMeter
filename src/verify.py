@@ -32,6 +32,7 @@ for dll in p.DIRECTORY_ENTRY_IMPORT:
 clock=1000
 funcs={};ui={};windows={};rects={};texts=[];nextwindow=100;capture=0;dib=0x1300000
 pin={'check':1,'style':8,'title':'','events':[],'clicks':0}
+mini={'checked':0,'visible':{},'size':None}
 def hook(u,addr,size,ctx):
     global nextwindow,clock,capture
     if addr%16: return
@@ -50,7 +51,12 @@ def hook(u,addr,size,ctx):
         if a[1]==0xf0:out=pin['check']
         if a[1]==0xf1:pin['check']=a[2]
         if a[1]==0xf5:pin['clicks']+=1;pin['check']^=1
-    elif f=='SetWindowPos':pin['style']=8 if a[1]==0xffffffff else 0
+    elif f=='SendMessageW' and a[0]==ui.get(18) and a[1]==0xf0:out=mini['checked']
+    elif f=='ShowWindow':mini['visible'][a[0]]=bool(a[1])
+    elif f=='GetMonitorInfoW':put(a[1]+20,0,0,1366,768)
+    elif f=='SetWindowPos':
+        if not a[6]&4:pin['style']=8 if a[1]==0xffffffff else 0
+        if a[0]==windows['ScreenMeter'] and not a[6]&1:mini['size']=a[4:6]
     elif f=='GetWindowLongW':out=pin['style']
     elif f=='SetWindowTextW' and a[0]==windows['ScreenMeter']:pin['title']=getstr(a[1])
     elif f=='GetTickCount64' :out=clock;u.reg_write(UC_X86_REG_EDX,0)
@@ -73,7 +79,7 @@ def hook(u,addr,size,ctx):
 u.hook_add(UC_HOOK_CODE,hook,begin=0x1000000,end=0x100ffff)
 u.emu_start(base+p.OPTIONAL_HEADER.AddressOfEntryPoint,0,count=10000000)
 print('Initialized',windows,rects)
-assert len(rects)==9
+assert len(rects)==10
 save=u.context_save()
 def msg(name,m,w=0,l=0):
     u.context_restore(save);u.reg_write(UC_X86_REG_ESP,st-0x5000)
@@ -104,6 +110,19 @@ def sample(s):
     texts.clear();main(15);print(texts)
 for s in ['-1.500','2.000','1.000','0.500','']:sample(s)
 assert all(s in texts for s in ['0.5000','2.000','-1.500','3.500','+1.5000','-2.0000','有效 4 / 5 次'])
+def view(on):
+    mini['checked']=on
+    main(273,18);texts.clear();main(15)
+    assert mini['size']==([196,106] if on else [412,468])
+    assert all(mini['visible'][ui[i]]==bool(not on) for i in range(10,18))
+    assert pin['style']==8
+view(1)
+assert texts==['平均值','最大值','最小值','0.5000','2.000','-1.500'],texts
+sample('3.000')
+assert texts==['平均值','最大值','最小值','1.0000','3.000','-1.500'],texts
+view(0)
+assert '有效 5 / 6 次' in texts and '1.0000' in texts and '当前读数' in texts
+print('Compact mode, continued sampling, restore, topmost OK')
 main(273,11);texts.clear();main(15);assert '已暂停  ·  统计已冻结' in texts
 main(273,11);sample('0.1234');assert '0.12340' in texts
 main(273,12);texts.clear();main(15);assert '有效 0 / 0 次' in texts

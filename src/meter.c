@@ -19,7 +19,10 @@ void *memcpy(void *a,const void *b,size_t n){volatile unsigned char *p=a;const u
 #define WHITE RGB(255,255,255)
 #define W 412
 #define H 468
-enum { PICK=10, HOLD, CLEAR, PIN, HELP, WINDOW, SPEED, DECIMALS };
+enum { PICK=10, HOLD, CLEAR, PIN, HELP, WINDOW, SPEED, DECIMALS, COMPACT };
+#define MINI_W 196
+#define MINI_H 106
+static int compact;
 enum { SMALL, NORMAL, BOLD, NUMBER, LARGE, MID, TINY, N_FONTS };
 static HINSTANCE instance;
 static HWND mainWindow,overlay,ctrl[20];
@@ -123,6 +126,18 @@ static void plot(void){
 }
 static void render(void){
     WCHAR b[96];int dp=stats.dp,extra=lesser(dp+1,9);
+    if(compact){
+        fill(0,0,MINI_W,MINI_H,LINE);
+        fill(1,1,MINI_W-2,MINI_H-2,WHITE);
+        fill(8,26,MINI_W-16,1,LINE);
+        text(10,28,50,25,L"平均值",SMALL,SOFT);
+        text(10,53,50,25,L"最大值",SMALL,SOFT);
+        text(10,78,50,25,L"最小值",SMALL,SOFT);
+        metric(65,28,125,25,stats.mean,extra,0,NUMBER,TEAL);
+        metric(65,53,125,25,stats.high,dp,0,NUMBER,INK);
+        metric(65,78,125,25,stats.low,dp,0,NUMBER,INK);
+        return;
+    }
     fill(0,0,W,H,PAGE);
     fill(0,0,W,43,WHITE);
     fill(0,42,W,1,LINE);
@@ -136,7 +151,7 @@ static void render(void){
         else if(state==4){status=L"读数未通过校验，已跳过";dot=WARN;}
         else status=L"正在等待读数";
     }
-    fill(17,17,8,8,dot);text(33,4,230,34,status,BOLD,dot);
+    fill(17,17,8,8,dot);text(31,4,146,34,status,SMALL,dot);
     fill(12,54,388,286,WHITE);
     text(27,64,170,21,L"当前读数",SMALL,SOFT);
     text(244,64,136,21,L"选区原图",SMALL,SOFT);
@@ -321,6 +336,7 @@ static void combo(int id,int x,int width,int *values,int count,int selected){
     SendMessageW(h,CB_SETITEMHEIGHT,(WPARAM)-1,px(21));
 }
 static void controls(void){
+    child(COMPACT,L"BUTTON",L"精简模式",BS_AUTOCHECKBOX,181,8,92,26);
     child(PIN,L"BUTTON",L"置顶",BS_AUTOCHECKBOX,276,8,62,26);
     SendMessageW(ctrl[PIN],BM_SETCHECK,BST_CHECKED,0);
     child(HELP,L"BUTTON",L"帮助",BS_OWNERDRAW,342,7,56,28);
@@ -342,6 +358,7 @@ static void drawButton(DRAWITEMSTRUCT *d){
 }
 static void help(void){
     MessageBoxW(mainWindow,
+    L"精简模式只显示均值和极值。拖动数字移动面板，取消勾选恢复完整窗口。\n\n"
     L"本窗口激活时按 F8 或勾选右上角的置顶框，可切换置顶状态。\n\n"
     L"1. 拖框只包含一个完整数字，含正负号和小数点。四周留 2 至 5 像素空白，避开边线、单位和相邻数字。\n\n"
     L"2. 建议数字本身高 16 像素以上，背景纯色。固定小数位时请设置校验。核对几组原图和读数，再点清空开始。\n\n"
@@ -349,6 +366,33 @@ static void help(void){
     L"4. 暂停会冻结结果。继续、重选或修改选项会重新统计。可最小化本面板，原数字仍需保持可见，移动后请重选。\n\n"
     L"只读屏幕显示值。遮挡、字体或刷新不同步都可能导致漏读或误判。不可替代原始采集数据。",
     L"屏幕读数  ·  使用说明",MB_OK|MB_ICONINFORMATION);
+}
+/* Change only the view. Keep the existing controls and sampling clock alive. */
+static void switchView(void){
+    int next=SendMessageW(ctrl[COMPACT],BM_GETCHECK,0,0)==BST_CHECKED;
+    if(next==compact)return;
+    RECT pos;
+    GetWindowRect(mainWindow,&pos);
+    compact=next;
+    if(compact)for(int i=PICK;i<=DECIMALS;i++)ShowWindow(ctrl[i],SW_HIDE);
+    DWORD style=WS_VISIBLE|WS_CLIPCHILDREN|
+        (compact?WS_POPUP:(WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX));
+    RECT r=rect(0,0,compact?MINI_W:W,compact?MINI_H:H);
+    if(!compact)AdjustWindowRectEx(&r,style,FALSE,pinned?WS_EX_TOPMOST:0);
+    int w=r.right-r.left,h=r.bottom-r.top,x=pos.left,y=pos.top;
+    MONITORINFO mi={0};mi.cbSize=sizeof(mi);
+    if(GetMonitorInfoW(MonitorFromRect(&pos,MONITOR_DEFAULTTONEAREST),&mi)){
+        RECT a=mi.rcWork;
+        x=greater(a.left,lesser(x,a.right-w));
+        y=greater(a.top,lesser(y,a.bottom-h));
+    }
+    SetWindowLongW(mainWindow,GWL_STYLE,(LONG)style);
+    SetWindowPos(mainWindow,NULL,x,y,w,h,SWP_FRAMECHANGED|SWP_NOZORDER|SWP_NOACTIVATE);
+    SetWindowPos(ctrl[COMPACT],NULL,px(compact?9:181),px(compact?2:8),px(92),px(compact?23:26),
+        SWP_NOZORDER|SWP_NOACTIVATE);
+    if(!compact)for(int i=PICK;i<=DECIMALS;i++)ShowWindow(ctrl[i],SW_SHOWNA);
+    if(available)avoidRegion();
+    InvalidateRect(mainWindow,NULL,FALSE);
 }
 static void action(int id,int op){
     if(op==CBN_SELCHANGE&&id>=WINDOW&&id<=DECIMALS){
@@ -361,6 +405,7 @@ static void action(int id,int op){
     }
     if(op!=BN_CLICKED)return;
     switch(id){
+    case COMPACT:switchView();break;
     case PICK:beginPick();break;
     case CLEAR:clearHistory();break;
     case HOLD:
@@ -380,6 +425,13 @@ static void action(int id,int op){
 }
 static LRESULT CALLBACK mainProc(HWND h,UINT m,WPARAM wp,LPARAM lp){
     switch(m){
+    case WM_LBUTTONDOWN:
+        if(compact){
+            POINT p;GetCursorPos(&p);
+            SendMessageW(h,WM_NCLBUTTONDOWN,HTCAPTION,MAKELPARAM(p.x,p.y));
+            return 0;
+        }
+        break;
     case WM_COMMAND:action(LOWORD(wp),HIWORD(wp));return 0;
     case WM_DRAWITEM:drawButton((DRAWITEMSTRUCT*)lp);return TRUE;
     case WM_CTLCOLORSTATIC:case WM_CTLCOLORBTN:
@@ -390,7 +442,7 @@ static LRESULT CALLBACK mainProc(HWND h,UINT m,WPARAM wp,LPARAM lp){
         if(available){paused=1;SetWindowTextW(ctrl[HOLD],L"继续");InvalidateRect(h,NULL,FALSE);}return 0;
     case WM_PAINT:{
         PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);
-        if(buffer){render();BitBlt(dc,0,0,px(W),px(H),buffer,0,0,SRCCOPY);}
+        if(buffer){render();BitBlt(dc,0,0,px(compact?MINI_W:W),px(compact?MINI_H:H),buffer,0,0,SRCCOPY);}
         EndPaint(h,&ps);return 0;
     }
     case WM_DESTROY:PostQuitMessage(0);return 0;
